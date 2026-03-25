@@ -37,6 +37,7 @@ interface FormValues {
   authorizationModelId?: string;
   modelSelectionMode?: 'pinned' | 'latest';
   authMethod?: 'none' | 'bearer' | 'oauth';
+  bearerToken?: string;
 }
 
 export default function ConnectionPage() {
@@ -56,17 +57,18 @@ export default function ConnectionPage() {
   const { profiles, addProfile, deleteProfile, connect } = useConnectionStore();
   useTestConnection(); // Initialize hook for availability
 
-  // Auto-discover stores when URL changes
+  // Auto-discover stores when URL changes (pass token for auth-protected instances)
   const {
     data: stores,
     isLoading: storesLoading,
     error: storesError,
-  } = useStores(discoveredUrl || undefined);
+  } = useStores(discoveredUrl || undefined, formValues.bearerToken);
 
   // Auto-discover models when store is selected
   const { data: discoveredModels, isLoading: modelsLoading } = useDiscoverModels(
     formValues.openfgaApiUrl,
-    formValues.storeId
+    formValues.storeId,
+    formValues.bearerToken
   );
 
   // Helper to count total relations in a model
@@ -84,12 +86,17 @@ export default function ConnectionPage() {
 
   const handleTestConnection = async () => {
     try {
-      await form.validateFields(['openfgaApiUrl']);
+      await form.validateFields(['openfgaApiUrl', 'bearerToken']);
       setConnectionError(null);
-      const url = form.getFieldValue('openfgaApiUrl');
-      // Save values before moving to next step
-      setFormValues((prev) => ({ ...prev, openfgaApiUrl: url }));
-      setDiscoveredUrl(url);
+      const currentValues = form.getFieldsValue();
+      // Save auth + URL values before moving to next step
+      setFormValues((prev) => ({
+        ...prev,
+        openfgaApiUrl: currentValues.openfgaApiUrl,
+        authMethod: currentValues.authMethod,
+        bearerToken: currentValues.bearerToken,
+      }));
+      setDiscoveredUrl(currentValues.openfgaApiUrl);
 
       // Wait a moment for stores to load
       setTimeout(() => {
@@ -122,7 +129,6 @@ export default function ConnectionPage() {
         name: currentValues.name,
         authorizationModelId: currentValues.authorizationModelId,
         modelSelectionMode: currentValues.modelSelectionMode,
-        authMethod: currentValues.authMethod,
       }));
       setCurrentStep(3);
     } catch {
@@ -147,6 +153,7 @@ export default function ConnectionPage() {
       authorizationModelId: formValues.authorizationModelId || undefined,
       modelSelectionMode: formValues.modelSelectionMode || 'latest',
       authMethod: formValues.authMethod || 'none',
+      bearerToken: formValues.bearerToken || undefined,
     });
     connect(profileId);
     message.success('Connected successfully!');
@@ -248,6 +255,30 @@ export default function ConnectionPage() {
                 extra="Example: http://localhost:8080 or https://api.openfga.example.com"
               >
                 <Input placeholder="http://localhost:8080" prefix={<ApiOutlined />} size="large" />
+              </Form.Item>
+
+              <Form.Item name="authMethod" label="Authentication">
+                <Select size="large">
+                  <Select.Option value="none">None</Select.Option>
+                  <Select.Option value="bearer">Bearer Token</Select.Option>
+                </Select>
+              </Form.Item>
+
+              <Form.Item
+                noStyle
+                shouldUpdate={(prev, curr) => prev.authMethod !== curr.authMethod}
+              >
+                {({ getFieldValue }) =>
+                  getFieldValue('authMethod') === 'bearer' && (
+                    <Form.Item
+                      name="bearerToken"
+                      label="Bearer Token"
+                      rules={[{ required: true, message: 'Please enter the bearer token' }]}
+                    >
+                      <Input.Password placeholder="Enter token" size="large" />
+                    </Form.Item>
+                  )
+                }
               </Form.Item>
 
               {connectionError && (
