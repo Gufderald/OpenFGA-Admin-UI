@@ -19,12 +19,18 @@ function useApiHeaders() {
   const { getActiveProfile } = useConnectionStore();
   const profile = getActiveProfile();
 
-  return {
+  const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     'x-openfga-url': profile?.openfgaApiUrl || '',
     'x-openfga-store-id': profile?.storeId || '',
     'x-openfga-model-id': profile?.authorizationModelId || '',
   };
+
+  if (profile?.authMethod === 'bearer' && profile.bearerToken) {
+    headers['Authorization'] = `Bearer ${profile.bearerToken}`;
+  }
+
+  return headers;
 }
 
 // Generic fetch wrapper

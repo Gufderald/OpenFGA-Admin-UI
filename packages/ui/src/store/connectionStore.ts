@@ -17,6 +17,7 @@ export interface ConnectionProfile {
   authorizationModelId?: string;
   modelSelectionMode: 'pinned' | 'latest';
   authMethod: 'none' | 'bearer' | 'oauth';
+  bearerToken?: string;
   createdAt: string;
   updatedAt: string;
 }

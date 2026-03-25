@@ -19,7 +19,8 @@ export const hierarchyRoutes = new Hono();
 async function getCurrentModel(
   openfgaUrl: string,
   storeId: string,
-  modelId?: string
+  modelId?: string,
+  authorization?: string
 ): Promise<AuthorizationModel> {
   let url: string;
 
@@ -30,8 +31,11 @@ async function getCurrentModel(
     url = `${openfgaUrl}/stores/${storeId}/authorization-models?page_size=1`;
   }
 
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (authorization) headers['Authorization'] = authorization;
+
   const response = await fetch(url, {
-    headers: { 'Content-Type': 'application/json' },
+    headers,
     signal: AbortSignal.timeout(10000),
   });
 
@@ -66,7 +70,8 @@ async function readTuples(
   storeId: string,
   tupleKey: { object?: string; relation?: string; user?: string },
   pageSize?: number,
-  continuationToken?: string
+  continuationToken?: string,
+  authorization?: string
 ): Promise<{
   tuples: Array<{ key: { user: string; relation: string; object: string }; timestamp: string }>;
   continuation_token?: string;
@@ -82,9 +87,12 @@ async function readTuples(
     body.continuation_token = continuationToken;
   }
 
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (authorization) headers['Authorization'] = authorization;
+
   const response = await fetch(`${openfgaUrl}/stores/${storeId}/read`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers,
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(30000),
   });
@@ -110,7 +118,8 @@ async function writeTuples(
   storeId: string,
   writes?: Array<{ user: string; relation: string; object: string }>,
   deletes?: Array<{ user: string; relation: string; object: string }>,
-  options?: { onDuplicateIgnore?: boolean; onMissingIgnore?: boolean }
+  options?: { onDuplicateIgnore?: boolean; onMissingIgnore?: boolean },
+  authorization?: string
 ): Promise<void> {
   const body: Record<string, unknown> = {};
 
@@ -126,9 +135,12 @@ async function writeTuples(
     };
   }
 
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (authorization) headers['Authorization'] = authorization;
+
   const response = await fetch(`${openfgaUrl}/stores/${storeId}/write`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers,
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(30000),
   });
@@ -162,11 +174,15 @@ async function writeTuples(
 async function batchCheck(
   openfgaUrl: string,
   storeId: string,
-  checks: Array<{ user: string; relation: string; object: string }>
+  checks: Array<{ user: string; relation: string; object: string }>,
+  authorization?: string
 ): Promise<Map<string, boolean>> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (authorization) headers['Authorization'] = authorization;
+
   const response = await fetch(`${openfgaUrl}/stores/${storeId}/batch-check`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers,
     body: JSON.stringify({
       checks: checks.map((c, i) => ({
         tuple_key: c,
@@ -249,6 +265,7 @@ hierarchyRoutes.get('/spec', async (c) => {
   const openfgaUrl = c.req.header('x-openfga-url');
   const storeId = c.req.header('x-openfga-store-id');
   const modelId = c.req.header('x-openfga-model-id');
+  const authorization = c.req.header('authorization');
 
   if (!openfgaUrl || !storeId) {
     throw new HTTPException(400, {
@@ -267,7 +284,7 @@ hierarchyRoutes.get('/spec', async (c) => {
 
   logger.info({ storeId, modelId }, 'Inferring hierarchy edges from model');
 
-  const model = await getCurrentModel(openfgaUrl, storeId, modelId);
+  const model = await getCurrentModel(openfgaUrl, storeId, modelId, authorization);
   const spec = inferHierarchyEdges(model);
 
   // Update cache
@@ -286,6 +303,7 @@ hierarchyRoutes.post('/list-scope-options', async (c) => {
   const openfgaUrl = c.req.header('x-openfga-url');
   const storeId = c.req.header('x-openfga-store-id');
   const modelId = c.req.header('x-openfga-model-id');
+  const authorization = c.req.header('authorization');
 
   if (!openfgaUrl || !storeId) {
     throw new HTTPException(400, {
@@ -303,7 +321,7 @@ hierarchyRoutes.post('/list-scope-options', async (c) => {
   const { edgeId, pageSize, continuationToken } = parsed.data;
 
   // Get hierarchy spec
-  const model = await getCurrentModel(openfgaUrl, storeId, modelId);
+  const model = await getCurrentModel(openfgaUrl, storeId, modelId, authorization);
   const spec = inferHierarchyEdges(model);
   const edge = findEdgeById(spec.edges, edgeId);
 
@@ -321,7 +339,8 @@ hierarchyRoutes.post('/list-scope-options', async (c) => {
     storeId,
     edge.discoveryHint.scopeType,
     pageSize || 100,
-    continuationToken
+    continuationToken,
+    authorization
   );
 
   // Extract unique scope objects from WRITE operations
@@ -348,7 +367,8 @@ async function listChanges(
   storeId: string,
   type: string,
   pageSize?: number,
-  continuationToken?: string
+  continuationToken?: string,
+  authorization?: string
 ): Promise<{
   changes: Array<{
     tuple_key: { user: string; relation: string; object: string };
@@ -362,9 +382,12 @@ async function listChanges(
   if (pageSize) params.set('page_size', String(pageSize));
   if (continuationToken) params.set('continuation_token', continuationToken);
 
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (authorization) headers['Authorization'] = authorization;
+
   const response = await fetch(`${openfgaUrl}/stores/${storeId}/changes?${params}`, {
     method: 'GET',
-    headers: { 'Content-Type': 'application/json' },
+    headers,
     signal: AbortSignal.timeout(30000),
   });
 
@@ -393,6 +416,7 @@ hierarchyRoutes.post('/list-parents', async (c) => {
   const openfgaUrl = c.req.header('x-openfga-url');
   const storeId = c.req.header('x-openfga-store-id');
   const modelId = c.req.header('x-openfga-model-id');
+  const authorization = c.req.header('authorization');
 
   if (!openfgaUrl || !storeId) {
     throw new HTTPException(400, {
@@ -410,7 +434,7 @@ hierarchyRoutes.post('/list-parents', async (c) => {
   const { edgeId, scopeObject, pageSize, continuationToken } = parsed.data;
 
   // Get hierarchy spec
-  const model = await getCurrentModel(openfgaUrl, storeId, modelId);
+  const model = await getCurrentModel(openfgaUrl, storeId, modelId, authorization);
   const spec = inferHierarchyEdges(model);
   const edge = findEdgeById(spec.edges, edgeId);
 
@@ -431,7 +455,8 @@ hierarchyRoutes.post('/list-parents', async (c) => {
       storeId,
       tupleKey,
       pageSize || 100,
-      continuationToken
+      continuationToken,
+      authorization
     );
     const parents = result.tuples.map((t) => t.key.object);
 
@@ -454,7 +479,8 @@ hierarchyRoutes.post('/list-parents', async (c) => {
     storeId,
     targetType,
     pageSize || 100,
-    continuationToken
+    continuationToken,
+    authorization
   );
 
   // Filter to only the relevant relation and extract unique parents
@@ -489,6 +515,7 @@ hierarchyRoutes.post('/list-children', async (c) => {
   const openfgaUrl = c.req.header('x-openfga-url');
   const storeId = c.req.header('x-openfga-store-id');
   const modelId = c.req.header('x-openfga-model-id');
+  const authorization = c.req.header('authorization');
 
   if (!openfgaUrl || !storeId) {
     throw new HTTPException(400, {
@@ -506,7 +533,7 @@ hierarchyRoutes.post('/list-children', async (c) => {
   const { edgeId, parentObject, pageSize, continuationToken } = parsed.data;
 
   // Get hierarchy spec
-  const model = await getCurrentModel(openfgaUrl, storeId, modelId);
+  const model = await getCurrentModel(openfgaUrl, storeId, modelId, authorization);
   const spec = inferHierarchyEdges(model);
   const edge = findEdgeById(spec.edges, edgeId);
 
@@ -533,7 +560,7 @@ hierarchyRoutes.post('/list-children', async (c) => {
     };
   }
 
-  const result = await readTuples(openfgaUrl, storeId, tupleKey, pageSize || 50, continuationToken);
+  const result = await readTuples(openfgaUrl, storeId, tupleKey, pageSize || 50, continuationToken, authorization);
 
   // Extract child IDs from tuples based on edge kind
   const children = result.tuples.map((t) => ({
@@ -555,6 +582,7 @@ hierarchyRoutes.post('/add', async (c) => {
   const openfgaUrl = c.req.header('x-openfga-url');
   const storeId = c.req.header('x-openfga-store-id');
   const modelId = c.req.header('x-openfga-model-id');
+  const authorization = c.req.header('authorization');
 
   if (!openfgaUrl || !storeId) {
     throw new HTTPException(400, {
@@ -572,7 +600,7 @@ hierarchyRoutes.post('/add', async (c) => {
   const { edgeId, parentObject, children, options } = parsed.data;
 
   // Get hierarchy spec
-  const model = await getCurrentModel(openfgaUrl, storeId, modelId);
+  const model = await getCurrentModel(openfgaUrl, storeId, modelId, authorization);
   const spec = inferHierarchyEdges(model);
   const edge = findEdgeById(spec.edges, edgeId);
 
@@ -611,7 +639,7 @@ hierarchyRoutes.post('/add', async (c) => {
       const platformResult = await readTuples(openfgaUrl, storeId, {
         object: parentObject,
         relation: 'platform',
-      });
+      }, undefined, undefined, authorization);
 
       if (platformResult.tuples.length > 0) {
         const platformId = platformResult.tuples[0].key.user;
@@ -623,7 +651,7 @@ hierarchyRoutes.post('/add', async (c) => {
           object: platformId,
         }));
 
-        const checkResults = await batchCheck(openfgaUrl, storeId, checks);
+        const checkResults = await batchCheck(openfgaUrl, storeId, checks, authorization);
 
         // Add missing platform memberships
         for (const child of uniqueChildren) {
@@ -651,7 +679,7 @@ hierarchyRoutes.post('/add', async (c) => {
     const batch = tuples.slice(i, i + batchSize);
 
     try {
-      await writeTuples(openfgaUrl, storeId, batch, undefined, { onDuplicateIgnore: true });
+      await writeTuples(openfgaUrl, storeId, batch, undefined, { onDuplicateIgnore: true }, authorization);
       added += batch.length;
     } catch (error) {
       // Record errors for this batch
@@ -682,6 +710,7 @@ hierarchyRoutes.post('/remove', async (c) => {
   const openfgaUrl = c.req.header('x-openfga-url');
   const storeId = c.req.header('x-openfga-store-id');
   const modelId = c.req.header('x-openfga-model-id');
+  const authorization = c.req.header('authorization');
 
   if (!openfgaUrl || !storeId) {
     throw new HTTPException(400, {
@@ -699,7 +728,7 @@ hierarchyRoutes.post('/remove', async (c) => {
   const { edgeId, parentObject, children } = parsed.data;
 
   // Get hierarchy spec
-  const model = await getCurrentModel(openfgaUrl, storeId, modelId);
+  const model = await getCurrentModel(openfgaUrl, storeId, modelId, authorization);
   const spec = inferHierarchyEdges(model);
   const edge = findEdgeById(spec.edges, edgeId);
 
@@ -738,7 +767,7 @@ hierarchyRoutes.post('/remove', async (c) => {
     const batch = tuples.slice(i, i + batchSize);
 
     try {
-      await writeTuples(openfgaUrl, storeId, undefined, batch, { onMissingIgnore: true });
+      await writeTuples(openfgaUrl, storeId, undefined, batch, { onMissingIgnore: true }, authorization);
       removed += batch.length;
     } catch (error) {
       // Record errors for this batch

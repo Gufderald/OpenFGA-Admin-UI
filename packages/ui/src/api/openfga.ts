@@ -21,11 +21,17 @@ function useApiHeaders() {
   const { getActiveProfile } = useConnectionStore();
   const profile = getActiveProfile();
 
-  return {
+  const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     'x-openfga-url': profile?.openfgaApiUrl || '',
     'x-openfga-store-id': profile?.storeId || '',
   };
+
+  if (profile?.authMethod === 'bearer' && profile.bearerToken) {
+    headers['Authorization'] = `Bearer ${profile.bearerToken}`;
+  }
+
+  return headers;
 }
 
 // Generic fetch wrapper
@@ -55,16 +61,16 @@ async function apiFetch<T>(
 
 // Discover stores from an OpenFGA URL (used during connection setup)
 // This goes through the gateway to avoid CORS issues
-export function useStores(openfgaUrl?: string) {
+export function useStores(openfgaUrl?: string, bearerToken?: string) {
   return useQuery({
-    queryKey: ['discover-stores', openfgaUrl],
+    queryKey: ['discover-stores', openfgaUrl, bearerToken],
     queryFn: async () => {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (bearerToken) headers['Authorization'] = `Bearer ${bearerToken}`;
+
       const response = await fetch(
         `${GATEWAY_URL}/api/console/discover-stores?url=${encodeURIComponent(openfgaUrl!)}`,
-        {
-          method: 'GET',
-          headers: { 'Content-Type': 'application/json' },
-        }
+        { method: 'GET', headers }
       );
       if (!response.ok) {
         const error = await response.json().catch(() => ({ message: 'Failed to fetch stores' }));
@@ -79,16 +85,16 @@ export function useStores(openfgaUrl?: string) {
 }
 
 // Discover authorization models for a store (used during connection setup)
-export function useDiscoverModels(openfgaUrl?: string, storeId?: string) {
+export function useDiscoverModels(openfgaUrl?: string, storeId?: string, bearerToken?: string) {
   return useQuery({
-    queryKey: ['discover-models', openfgaUrl, storeId],
+    queryKey: ['discover-models', openfgaUrl, storeId, bearerToken],
     queryFn: async () => {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (bearerToken) headers['Authorization'] = `Bearer ${bearerToken}`;
+
       const response = await fetch(
         `${GATEWAY_URL}/api/console/discover-models?url=${encodeURIComponent(openfgaUrl!)}&storeId=${encodeURIComponent(storeId!)}`,
-        {
-          method: 'GET',
-          headers: { 'Content-Type': 'application/json' },
-        }
+        { method: 'GET', headers }
       );
       if (!response.ok) {
         const error = await response.json().catch(() => ({ message: 'Failed to fetch models' }));

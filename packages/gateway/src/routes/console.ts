@@ -94,10 +94,14 @@ consoleRoutes.get('/discover-stores', async (c) => {
 
   logger.info({ openfgaUrl }, 'Discovering stores from OpenFGA');
 
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  const authorization = c.req.header('authorization');
+  if (authorization) headers['Authorization'] = authorization;
+
   try {
     const response = await fetch(`${openfgaUrl}/stores`, {
       method: 'GET',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       signal: AbortSignal.timeout(10000), // 10 second timeout
     });
 
@@ -142,10 +146,14 @@ consoleRoutes.get('/discover-models', async (c) => {
 
   logger.info({ openfgaUrl, storeId }, 'Discovering models from OpenFGA store');
 
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  const authorization = c.req.header('authorization');
+  if (authorization) headers['Authorization'] = authorization;
+
   try {
     const response = await fetch(`${openfgaUrl}/stores/${storeId}/authorization-models`, {
       method: 'GET',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       signal: AbortSignal.timeout(10000), // 10 second timeout
     });
 
