@@ -7,14 +7,16 @@ import {
   CloudUploadOutlined,
   FolderOpenOutlined,
   InfoCircleOutlined,
+  LockOutlined,
   PushpinFilled,
   PushpinOutlined,
   ReloadOutlined,
   SaveOutlined,
 } from '@ant-design/icons';
 import { type ConfigPathInfo, exportConfig, getConfigPath, importConfig } from '@api/config';
-import { useAuthorizationModel, useAuthorizationModels } from '@api/openfga';
+import { useAuthorizationModel, useAuthorizationModels, useStores } from '@api/openfga';
 import { useConnectionStore, useSyncStatus } from '@store/connectionStore';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   Alert,
   App,
@@ -22,6 +24,8 @@ import {
   Card,
   Descriptions,
   Divider,
+  Form,
+  Input,
   Radio,
   Select,
   Space,
@@ -51,7 +55,19 @@ export default function SettingsPage() {
   const [selectedModelId, setSelectedModelId] = useState<string | undefined>(
     profile?.authorizationModelId
   );
+  const [authMethod, setAuthMethod] = useState<'none' | 'bearer' | 'oauth'>(
+    profile?.authMethod || 'none'
+  );
+  const [bearerToken, setBearerToken] = useState<string>(profile?.bearerToken || '');
+  const [openfgaApiUrl, setOpenfgaApiUrl] = useState<string>(profile?.openfgaApiUrl || '');
+  const [selectedStoreId, setSelectedStoreId] = useState<string>(profile?.storeId || '');
   const [configPath, setConfigPath] = useState<ConfigPathInfo | null>(null);
+
+  const queryClient = useQueryClient();
+  const { data: stores, isLoading: storesLoading, refetch: refetchStores } = useStores(
+    openfgaApiUrl || undefined,
+    authMethod === 'bearer' ? bearerToken : undefined
+  );
   const [isExporting, setIsExporting] = useState(false);
   const [isImporting, setIsImporting] = useState(false);
 
@@ -73,6 +89,10 @@ export default function SettingsPage() {
     if (profile) {
       setModelSelectionMode(profile.modelSelectionMode || 'latest');
       setSelectedModelId(profile.authorizationModelId);
+      setAuthMethod(profile.authMethod || 'none');
+      setBearerToken(profile.bearerToken || '');
+      setOpenfgaApiUrl(profile.openfgaApiUrl || '');
+      setSelectedStoreId(profile.storeId || '');
     }
   }, [profile]);
 
@@ -99,6 +119,22 @@ export default function SettingsPage() {
       setSelectedModelId(currentModel.id);
       setModelSelectionMode('pinned');
     }
+  };
+
+  const handleSaveConnection = async () => {
+    if (!profile || !selectedStoreId || !openfgaApiUrl) return;
+    await updateProfile(profile.id, { openfgaApiUrl, storeId: selectedStoreId });
+    await queryClient.invalidateQueries();
+    message.success('Connection updated!');
+  };
+
+  const handleSaveAuth = () => {
+    if (!profile) return;
+    updateProfile(profile.id, {
+      authMethod,
+      bearerToken: authMethod === 'bearer' ? bearerToken : undefined,
+    });
+    message.success('Authentication settings saved!');
   };
 
   const handleExport = async () => {
@@ -186,6 +222,100 @@ export default function SettingsPage() {
             {dayjs(profile.updatedAt).fromNow()}
           </Descriptions.Item>
         </Descriptions>
+      </Card>
+
+      {/* Connection Settings */}
+      <Card
+        title={
+          <Space>
+            <ApiOutlined />
+            <span>Connection Settings</span>
+          </Space>
+        }
+      >
+        <Form layout="vertical">
+          <Form.Item label="OpenFGA URL">
+            <Space.Compact style={{ width: '100%', maxWidth: 500 }}>
+              <Input
+                value={openfgaApiUrl}
+                onChange={(e) => setOpenfgaApiUrl(e.target.value)}
+                placeholder="http://localhost:8080"
+              />
+              <Button icon={<ReloadOutlined />} onClick={() => refetchStores()}>
+                Discover
+              </Button>
+            </Space.Compact>
+          </Form.Item>
+
+          <Form.Item label="Store">
+            <Select
+              value={selectedStoreId || undefined}
+              onChange={setSelectedStoreId}
+              loading={storesLoading}
+              placeholder="Select a store"
+              style={{ maxWidth: 500 }}
+              notFoundContent={storesLoading ? <Spin size="small" /> : 'No stores found'}
+            >
+              {stores?.map((store) => (
+                <Select.Option key={store.id} value={store.id}>
+                  <Space>
+                    <Text strong>{store.name}</Text>
+                    <Text type="secondary" style={{ fontSize: 12 }}>
+                      {store.id.slice(0, 16)}...
+                    </Text>
+                  </Space>
+                </Select.Option>
+              ))}
+            </Select>
+          </Form.Item>
+
+          <Button
+            type="primary"
+            icon={<SaveOutlined />}
+            onClick={handleSaveConnection}
+            disabled={!selectedStoreId || !openfgaApiUrl}
+          >
+            Save Connection
+          </Button>
+        </Form>
+      </Card>
+
+      {/* Authentication */}
+      <Card
+        title={
+          <Space>
+            <LockOutlined />
+            <span>Authentication</span>
+          </Space>
+        }
+      >
+        <Form layout="vertical">
+          <Form.Item label="Auth Method">
+            <Select
+              value={authMethod}
+              onChange={(val) => setAuthMethod(val)}
+              style={{ maxWidth: 300 }}
+            >
+              <Select.Option value="none">None</Select.Option>
+              <Select.Option value="bearer">Bearer Token</Select.Option>
+            </Select>
+          </Form.Item>
+
+          {authMethod === 'bearer' && (
+            <Form.Item label="Bearer Token">
+              <Input.Password
+                value={bearerToken}
+                onChange={(e) => setBearerToken(e.target.value)}
+                placeholder="Enter bearer token"
+                style={{ maxWidth: 500 }}
+              />
+            </Form.Item>
+          )}
+
+          <Button type="primary" icon={<SaveOutlined />} onClick={handleSaveAuth}>
+            Save Auth Settings
+          </Button>
+        </Form>
       </Card>
 
       {/* Authorization Model Selection */}
